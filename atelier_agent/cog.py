@@ -70,6 +70,8 @@ REACTION_COOLDOWN_SECONDS = 180
 REACTION_MAX_AGE_SECONDS = 30 * 60
 REACTION_ENGAGED_CAP = 500
 DEFAULT_CHIME_CHANCE = 3.0
+NIBCHELLA_CHANCE = 50.0
+NIBCHELLA_SECONDS = 10 * 60
 MAX_ATTACHMENTS = 10
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
 MAX_JOB_NOTES = 5
@@ -275,8 +277,22 @@ def _parse_float_setting(
     return value
 
 
+def _nibchella_until() -> int | None:
+    """When the current nibchella ends (unix time), or None. Stored, so it survives a restart."""
+    until = int(store.get_setting("nibchella_until") or 0)
+    return until if until > time.time() else None
+
+
+def _chime_status() -> str:
+    until = _nibchella_until()
+    extra = f" (nibchella, ends <t:{until}:R>)" if until else ""
+    return f"chime-in chance: {_chime_chance():g}% per message{extra}"
+
+
 def _chime_chance() -> float:
     """Percent chance that Nib replies to a message nobody asked it to reply to."""
+    if _nibchella_until():
+        return NIBCHELLA_CHANCE
     return _parse_float_setting(
         "chime_chance", "ATELIER_CHIME_CHANCE", DEFAULT_CHIME_CHANCE, minimum=0.0, maximum=100.0
     )
@@ -2025,7 +2041,21 @@ def setup(bot: discord.Bot) -> None:
             return
         if chance is not None:
             store.set_setting("chime_chance", f"{chance:g}")
-        await ctx.respond(f"chime-in chance: {_chime_chance():g}% per message", ephemeral=True)
+            # An explicit chance applies right away, so `chance:0` also shuts down a nibchella.
+            store.set_setting("nibchella_until", None)
+        await ctx.respond(_chime_status(), ephemeral=True)
+
+    @admin_group.command(name="nibchella", description="Nib replies to about half of all messages for 10 minutes")
+    async def admin_nibchella(ctx: discord.ApplicationContext):
+        if not await admin_only(ctx):
+            return
+        until = int(time.time()) + NIBCHELLA_SECONDS
+        store.set_setting("nibchella_until", str(until))
+        # Public on purpose, so members know why Nib got loud and how to stay out of it.
+        await ctx.respond(
+            f"🎪 **NIBCHELLA** 🎪\nnib has a {NIBCHELLA_CHANCE:g}% chance of replying to every message, "
+            f"ends <t:{until}:R>\n-# not your scene? `/agent chimein mode:off`"
+        )
 
     @admin_group.command(name="workermodel", description="Set the model for background coding workers")
     async def admin_workermodel(
@@ -2117,7 +2147,7 @@ def setup(bot: discord.Bot) -> None:
                     f"pages: {config.pages_project} ({'cloudflare configured' if config.cloudflare_account_id and config.cloudflare_api_token else 'cloudflare not configured'})",
                     f"pages domain: {config.pages_domain or 'not set'}",
                     jev_line,
-                    f"chime-in chance: {_chime_chance():g}% per message",
+                    _chime_status(),
                     f"admins: {admin_count}",
                     f"users in: {stats['users_in']}, users out: {stats['users_out']}",
                     f"messages: {stats['messages']}, memories: {stats['memories']}",

@@ -42,6 +42,7 @@ No general filesystem or code execution access. It can read images, sees reactio
 - `provider name:...` / `model name:...` / `thinking level:...` / `apikey` / `exakey` (optional: search works keyless via Exa's MCP endpoint, a key only raises rate limits)
 - `workermodel name:...` / `workerthinking level:...` (background coding/website workers; worker model defaults to the main model and uses the same provider/key; `high` writes much better websites, at 10 to 25 minutes and roughly 7 to 23 cents each)
 - `chimein [chance:0-100]` (percent chance per message that Nib replies without being asked, decimals allowed, `0` turns it off, no value shows the current one)
+- `nibchella` (sets the chime-in chance to 50% for 10 minutes and announces it in the channel, then the usual chance comes back; running it again restarts the 10 minutes, `chimein chance:...` ends it early)
 - `status` (provider, model, reasoning, worker model/reasoning, key tail, exa key, jev status & 24h stats, chime-in chance, admin count, stats including dreams & reactions)
 - `jev` (configure TypeSafe's Jev System One reaction spotter: API key, model, mode `on`/`shadow`/`off`, daily call limit, base URL)
 - `skills` (installed skills)

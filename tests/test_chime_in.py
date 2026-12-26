@@ -306,6 +306,29 @@ class ChimeInTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("chime-in chance: 0.5%", await self._command("agentadmin status", ALICE))
         self.assertIn("nib chiming in on you: on", await self._command("agent status", ALICE))
 
+    async def test_nibchella_is_admin_only_and_temporary(self):
+        self.store.set_setting("chime_chance", "3")
+        self.assertEqual(await self._command("agentadmin nibchella", ALICE), "admin only")
+        self.assertEqual(cog._chime_chance(), 3)
+
+        self.store.add_admin(ALICE, 1)
+        start = time.time()
+        with patch.object(cog.time, "time", return_value=start):
+            self.assertIn("NIBCHELLA", await self._command("agentadmin nibchella", ALICE))
+            self.assertIn("nibchella, ends", await self._command("agentadmin status", ALICE))
+        with patch.object(cog.time, "time", return_value=start + 598):
+            self.assertEqual(cog._chime_chance(), 50)
+        with patch.object(cog.time, "time", return_value=start + 600):
+            self.assertEqual(cog._chime_chance(), 3)
+
+        # Members who turned chime-ins off are left alone, and an explicit chance ends it early.
+        await self._command("agentadmin nibchella", ALICE)
+        self.store.set_quiet(ALICE, True)
+        with patch.object(cog.random, "random", return_value=0.0):
+            (await self._send(self._message(self._channel()))).reply.assert_not_awaited()
+        await self._command("agentadmin chimein", ALICE, chance=0.0)
+        self.assertEqual(cog._chime_chance(), 0)
+
     def test_quiet_survives_restart_and_opting_out(self):
         self.store.set_quiet(ALICE, True)
         self.store.set_opt(ALICE, "out")
