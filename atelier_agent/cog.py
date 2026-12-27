@@ -65,6 +65,10 @@ MAX_SUMMON_WORDS = 10
 MIN_SUMMON_LEN = 2
 MAX_SUMMON_LEN = 40
 MAX_REPLY_CHUNKS = 2
+MEMORIES_PER_PAGE = 5
+# Stays under the 15 minutes an interaction token lasts, so the buttons can still be disabled at the end.
+MEMORY_VIEW_TIMEOUT = 10 * 60
+NO_MEMORIES = "nothing saved about you yet"
 REACTION_COOLDOWN_SECONDS = 180
 REACTION_MAX_AGE_SECONDS = 30 * 60
 REACTION_ENGAGED_CAP = 500
@@ -1273,6 +1277,81 @@ def _sync_emojis_from_guild(guild: discord.Guild | None) -> None:
     )
 
 
+class _MemoryView(discord.ui.View):
+    """One member's own memories, with a delete button for each. Sent as an ephemeral message."""
+
+    def __init__(self, owner_id: int, interaction: discord.Interaction):
+        super().__init__(timeout=MEMORY_VIEW_TIMEOUT)
+        self.owner_id = owner_id
+        self.interaction = interaction
+        self.page = 0
+
+    def render(self) -> dict:
+        """Reload from the store, rebuild the buttons, and return the message fields to send."""
+        self.clear_items()
+        memories = store.memories_about(_guild_id, self.owner_id)
+        if not memories:
+            self.stop()
+            return {"content": NO_MEMORIES, "embed": None, "view": None}
+        pages = (len(memories) - 1) // MEMORIES_PER_PAGE + 1
+        self.page = max(0, min(self.page, pages - 1))
+        start = self.page * MEMORIES_PER_PAGE
+        embed = discord.Embed(title="what Nib remembers about you")
+        for mem in memories[start : start + MEMORIES_PER_PAGE]:
+            text = f"<t:{mem.created_at}:D>\n{discord.utils.escape_markdown(mem.content)}"
+            # 1024 is Discord's field limit, and five full fields still fit its 6000 per embed.
+            embed.add_field(
+                name=f"#{mem.id}",
+                value=text if len(text) <= 1024 else text[:1023] + "…",
+                inline=False,
+            )
+            self._add_button(
+                f"delete #{mem.id}", self._delete_callback(mem.id), style=discord.ButtonStyle.danger, row=0
+            )
+        if pages > 1:
+            embed.set_footer(text=f"page {self.page + 1}/{pages} · {len(memories)} memories")
+            self._add_button("newer", self._page_callback(self.page - 1), disabled=self.page == 0, row=1)
+            self._add_button("older", self._page_callback(self.page + 1), disabled=self.page == pages - 1, row=1)
+        return {"content": None, "embed": embed, "view": self}
+
+    def _add_button(self, label: str, callback, **options) -> None:
+        button = discord.ui.Button(label=label, **options)
+        button.callback = callback
+        self.add_item(button)
+
+    def _delete_callback(self, memory_id: int):
+        async def callback(interaction: discord.Interaction):
+            # False means it was already gone (a dream or another copy of this list); the refresh shows that.
+            store.forget(memory_id, _guild_id, interaction.user.id)
+            await self._refresh(interaction)
+
+        return callback
+
+    def _page_callback(self, page: int):
+        async def callback(interaction: discord.Interaction):
+            self.page = page
+            await self._refresh(interaction)
+
+        return callback
+
+    async def _refresh(self, interaction: discord.Interaction) -> None:
+        self.interaction = interaction
+        await interaction.response.edit_message(**self.render())
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id == self.owner_id:
+            return True
+        await interaction.response.send_message("these aren't your memories", ephemeral=True)
+        return False
+
+    async def on_timeout(self) -> None:
+        self.disable_all_items()
+        try:
+            await self.interaction.edit_original_response(view=self)
+        except discord.HTTPException:
+            pass  # the member already dismissed the message
+
+
 class _KeyModal(discord.ui.Modal):
     def __init__(self, title: str, key: str, label: str):
         super().__init__(title=title)
@@ -1721,6 +1800,12 @@ def setup(bot: discord.Bot) -> None:
             f"your status: {status}\nyour timezone: {tz_line}\nyour summon words: {summon_line}",
             ephemeral=True,
         )
+
+    # Not blocked for opted-out members: anyone can see and delete what is saved about them.
+    @agent_group.command(name="memory", description="See and delete what Nib remembers about you")
+    async def agent_memory(ctx: discord.ApplicationContext):
+        fields = _MemoryView(ctx.author.id, ctx.interaction).render()
+        await ctx.respond(**{k: v for k, v in fields.items() if v is not None}, ephemeral=True)
 
     @agent_group.command(name="jobs", description="List running background jobs")
     async def agent_jobs(ctx: discord.ApplicationContext):

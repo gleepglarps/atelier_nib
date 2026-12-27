@@ -563,6 +563,25 @@ class Store:
                 result.append(StoredMemory(*row))
         return result
 
+    def memories_about(self, guild_id: int, user_id: int) -> list[StoredMemory]:
+        """Every memory saved about one member, newest first."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id, author_id, content, created_at FROM memories"
+                " WHERE guild_id=? AND author_id=? ORDER BY id DESC",
+                (guild_id, user_id),
+            ).fetchall()
+        return [StoredMemory(*row) for row in rows]
+
+    def forget(self, memory_id: int, guild_id: int, user_id: int) -> bool:
+        """Delete a memory, like the agent's `forget` tool, but only if it is about user_id."""
+        with self._lock, self._db:
+            cur = self._db.execute(
+                "DELETE FROM memories WHERE id=? AND guild_id=? AND author_id=?",
+                (memory_id, guild_id, user_id),
+            )
+        return cur.rowcount > 0
+
     def record_dream(
         self,
         guild_id: int,
