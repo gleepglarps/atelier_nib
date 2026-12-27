@@ -26,7 +26,7 @@ No general filesystem or code execution access. It can read images, sees reactio
   with images. The model needs image input (e.g. DeepSeek V4.1 Flash); core resizes large images.
 - Replies: when you reply to a message and mention the bot (or use a summon word), it sees that message too. Messages from people who
   haven't opted in stay hidden (same for their images).
-- `/agent optin`, `/agent optout`, `/agent status`, `/agent timezone`, `/agent summon add|remove|list|clear`, `/agent jobs`, `/agent canceljob`.
+- `/agent optin`, `/agent optout`, `/agent status`, `/agent memory`, `/agent timezone`, `/agent summon add|remove|list|clear`, `/agent jobs`, `/agent canceljob`.
 - First use opts a member in automatically. Opted-out members are not stored and cannot use the bot.
 
 ## Admin dashboard
@@ -135,6 +135,7 @@ inside skill folders, nothing else on disk.
 ## Privacy model
 
 - Opt-in by use. Only members who used the agent have their messages stored, and only in public channels (where `@everyone` has View Channel and Read Message History; private channels and private threads are never indexed, and any previously stored rows for channels that are non-public or become private are purged automatically). Memory saving (`remember`) and dreaming are also disabled in private channels so private context cannot leak into shared server memory.
+- `/agent memory` privately shows a member the memories saved about them (matched by Discord user id), with a delete button for each. Only that member can delete them there, and nobody can edit them. Server-wide memories aren't listed. A deleted memory can stay in a channel's current session until it compacts or is reset.
 - Opting out deletes that member's stored messages, memories, reactions, timezone, and summon words, and blocks further use.
 - All data stays local in `data/atelier.sqlite` (gitignored). Nothing is sent anywhere except the
   configured model provider, Exa when `web_search` is used, and the target host when `web_fetch` fetches a public URL.
